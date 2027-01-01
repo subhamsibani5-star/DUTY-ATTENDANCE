@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "OwnerSettings": {
+      "title": "Owner Settings",
+      "description": "Private owner preferences, organization branding, custom holidays, and sequential employee ID counter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID" },
+        "ownerEmail": { "type": "string", "format": "email", "description": "Verified owner email address" },
+        "displayName": { "type": "string", "description": "Owner display name" },
+        "organizationName": { "type": "string", "description": "Organization or personal roster label" },
+        "darkThemeEnabled": { "type": "boolean", "description": "Preferred dark or light theme mode" },
+        "employeeSeq": { "type": "integer", "description": "Auto-incrementing counter for DA-2027-XXXX IDs" },
+        "customHolidays": { "type": "array", "description": "Custom holiday ISO date keys (YYYY-MM-DD), max 100" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "ownerEmail", "displayName", "organizationName", "darkThemeEnabled", "employeeSeq", "customHolidays", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee Profile",
+      "description": "Private employee profile owned exclusively by the app owner. Supports 1,000+ records with compact compressed base64 photo thumbnails.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID" },
+        "employeeCode": { "type": "string", "description": "Auto-generated employee identifier such as DA-2027-0001" },
+        "fullName": { "type": "string", "description": "Employee full name" },
+        "age": { "type": "integer", "description": "Age in years" },
+        "dateOfBirth": { "type": "string", "description": "ISO date of birth YYYY-MM-DD" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"], "description": "Employee gender" },
+        "mobile": { "type": "string", "description": "Private mobile phone number" },
+        "email": { "type": "string", "description": "Private email address" },
+        "address": { "type": "string", "description": "Residential address" },
+        "joiningDate": { "type": "string", "description": "ISO joining date YYYY-MM-DD" },
+        "dutyType": { "type": "string", "description": "Job position or duty type" },
+        "notes": { "type": "string", "description": "Additional private notes" },
+        "photoData": { "type": "string", "description": "Optional compressed JPEG thumbnail encoded as base64" },
+        "archived": { "type": "boolean", "description": "Whether the employee is archived from active daily roll-call" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "employeeCode", "fullName", "age", "dateOfBirth", "gender", "mobile", "email", "address", "joiningDate", "dutyType", "notes", "archived", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "Daily Attendance Record",
+      "description": "Permanent ON/OFF duty record keyed deterministically by employeeId_dateKey to prevent duplicates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID" },
+        "employeeId": { "type": "string", "description": "Document ID of the employee" },
+        "employeeCode": { "type": "string", "description": "Snapshot of employee code" },
+        "employeeName": { "type": "string", "description": "Snapshot of employee full name" },
+        "dateKey": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "yearMonth": { "type": "string", "description": "Year-month key YYYY-MM" },
+        "year": { "type": "integer", "description": "Four-digit year" },
+        "status": { "type": "string", "enum": ["ON", "OFF"], "description": "Duty attendance status" },
+        "markedTimeLabel": { "type": "string", "description": "Formatted mark time label" },
+        "note": { "type": "string", "description": "Optional remark for the day" },
+        "revisionCount": { "type": "integer", "description": "Number of times marked or corrected" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "employeeId", "employeeCode", "employeeName", "dateKey", "yearMonth", "year", "status", "markedTimeLabel", "note", "revisionCount", "createdAt", "updatedAt"]
+    },
+    "AttendanceRevision": {
+      "title": "Attendance Revision Log",
+      "description": "Immutable append-only audit trail entry created whenever attendance is marked or corrected.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated owner UID" },
+        "recordId": { "type": "string", "description": "Parent attendance record document ID" },
+        "employeeId": { "type": "string", "description": "Employee document ID" },
+        "dateKey": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "previousStatus": { "type": "string", "enum": ["NONE", "ON", "OFF"], "description": "Previous attendance status" },
+        "newStatus": { "type": "string", "enum": ["ON", "OFF"], "description": "New attendance status" },
+        "reason": { "type": "string", "description": "Optional correction reason" },
+        "changedAtLabel": { "type": "string", "description": "Human-readable change timestamp label" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "recordId", "employeeId", "dateKey", "previousStatus", "newStatus", "reason", "changedAtLabel", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/OwnerSettings" },
+      "description": "Single owner settings document (docId = 'owner') isolated strictly to the authenticated owner."
+    },
+    "/users/{userId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Unlimited private employee profiles owned by userId."
+    },
+    "/users/{userId}/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Permanent daily attendance records keyed by employeeId_dateKey."
+    },
+    "/users/{userId}/attendance/{recordId}/revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/AttendanceRevision" },
+      "description": "Append-only immutable audit history for attendance corrections."
+    }
+  }
+}

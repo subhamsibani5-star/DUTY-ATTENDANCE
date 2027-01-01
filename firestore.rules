@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidYearMonth(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidOwnerSettings(data, userId) {
+      return data.userId == userId &&
+             data.ownerEmail is string && data.ownerEmail.size() <= 200 &&
+             data.displayName is string && data.displayName.size() <= 120 &&
+             data.organizationName is string && data.organizationName.size() <= 120 &&
+             data.darkThemeEnabled is bool &&
+             data.employeeSeq is int && data.employeeSeq >= 0 && data.employeeSeq <= 10000000 &&
+             data.customHolidays is list && data.customHolidays.size() <= 100 &&
+             (data.customHolidays.size() == 0 || data.customHolidays[0] is string) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmployee(data, userId) {
+      return data.userId == userId &&
+             data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 40 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+             data.age is int && data.age >= 0 && data.age <= 120 &&
+             data.dateOfBirth is string && data.dateOfBirth.size() <= 30 &&
+             data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+             data.mobile is string && data.mobile.size() <= 30 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.address is string && data.address.size() <= 400 &&
+             data.joiningDate is string && data.joiningDate.size() <= 30 &&
+             data.dutyType is string && data.dutyType.size() <= 100 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             (!('photoData' in data) || (data.photoData is string && data.photoData.size() <= 160000)) &&
+             data.archived is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendanceRecord(data, userId) {
+      return data.userId == userId &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 40 &&
+             data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120 &&
+             isValidDateKey(data.dateKey) &&
+             isValidYearMonth(data.yearMonth) &&
+             data.year is int && data.year >= 2020 && data.year <= 2100 &&
+             data.status in ['ON', 'OFF'] &&
+             data.markedTimeLabel is string && data.markedTimeLabel.size() <= 40 &&
+             data.note is string && data.note.size() <= 400 &&
+             data.revisionCount is int && data.revisionCount >= 1 && data.revisionCount <= 10000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendanceRevision(data, userId, recordId) {
+      return data.userId == userId &&
+             data.recordId == recordId &&
+             data.employeeId is string && isValidId(data.employeeId) &&
+             isValidDateKey(data.dateKey) &&
+             data.previousStatus in ['NONE', 'ON', 'OFF'] &&
+             data.newStatus in ['ON', 'OFF'] &&
+             data.reason is string && data.reason.size() <= 300 &&
+             data.changedAtLabel is string && data.changedAtLabel.size() <= 50 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Owner Profile & Settings ---
+    match /users/{userId}/profile/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'ownerEmail', 'displayName', 'organizationName',
+                         'darkThemeEnabled', 'employeeSeq', 'customHolidays',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'ownerEmail', 'displayName', 'organizationName',
+                         'darkThemeEnabled', 'employeeSeq', 'customHolidays',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidOwnerSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       isValidOwnerSettings(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'ownerEmail', 'displayName', 'organizationName',
+                         'darkThemeEnabled', 'employeeSeq', 'customHolidays',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // --- Private Employee Profiles ---
+    match /users/{userId}/employees/{employeeId} {
+      allow get: if isOwner(userId) && isValidId(employeeId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(employeeId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'employeeCode', 'fullName', 'age', 'dateOfBirth',
+                         'gender', 'mobile', 'email', 'address', 'joiningDate',
+                         'dutyType', 'notes', 'archived', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'employeeCode', 'fullName', 'age', 'dateOfBirth',
+                         'gender', 'mobile', 'email', 'address', 'joiningDate',
+                         'dutyType', 'notes', 'photoData', 'archived', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidEmployee(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(employeeId) &&
+                       isValidEmployee(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'employeeCode', 'fullName', 'age', 'dateOfBirth', 'gender',
+                         'mobile', 'email', 'address', 'joiningDate', 'dutyType',
+                         'notes', 'photoData', 'archived', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(employeeId);
+    }
+
+    // --- Permanent Daily Attendance Records ---
+    match /users/{userId}/attendance/{recordId} {
+      allow get: if isOwner(userId) && isValidId(recordId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'employeeId', 'employeeCode', 'employeeName',
+                         'dateKey', 'yearMonth', 'year', 'status',
+                         'markedTimeLabel', 'note', 'revisionCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'employeeId', 'employeeCode', 'employeeName',
+                         'dateKey', 'yearMonth', 'year', 'status',
+                         'markedTimeLabel', 'note', 'revisionCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       recordId == incoming().employeeId + '_' + incoming().dateKey &&
+                       isValidAttendanceRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       isValidAttendanceRecord(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().employeeId == existing().employeeId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().yearMonth == existing().yearMonth &&
+                       incoming().year == existing().year &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'employeeCode', 'employeeName', 'status',
+                         'markedTimeLabel', 'note', 'revisionCount', 'updatedAt'
+                       ]);
+
+      // Permanent attendance records can only be explicitly deleted by owner during full restore/cleanup
+      allow delete: if isOwner(userId) && isValidId(recordId);
+
+      // --- Append-Only Immutable Attendance Revision Audit Trail ---
+      match /revisions/{revisionId} {
+        allow get: if isOwner(userId) && isValidId(recordId) && isValidId(revisionId);
+        allow list: if isOwner(userId) && isValidId(recordId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recordId) &&
+                         isValidId(revisionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'recordId', 'employeeId', 'dateKey',
+                           'previousStatus', 'newStatus', 'reason',
+                           'changedAtLabel', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'recordId', 'employeeId', 'dateKey',
+                           'previousStatus', 'newStatus', 'reason',
+                           'changedAtLabel', 'createdAt'
+                         ]) &&
+                         isValidAttendanceRevision(incoming(), userId, recordId);
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

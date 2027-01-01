@@ -1,0 +1,6 @@
+{
+  "name": "Duty Attendance 2027",
+  "description": "Private personal duty attendance tracker for 2027 with employee photo profiles, daily ON/OFF marking, interactive calendar, permanent history, reports, and cloud backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
